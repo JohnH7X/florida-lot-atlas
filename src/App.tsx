@@ -33,6 +33,15 @@ import { FAMILIES, type Metadata, type Pin, type SearchResult, type ViewState, t
 const numberFormat = new Intl.NumberFormat('en-US');
 const ZONING_GUIDE = 'https://www.nyc.gov/site/planning/zoning/districts-tools.page';
 
+/** Due-date groups of the Miami-Dade CMBS layer, with the number of loans in each. */
+const CMBS_MD_BANDS = [
+  { id: 'd12', label: 'Due within 12 months', color: '#b9533f', loans: 12 },
+  { id: 'd24', label: 'Due in 13–24 months', color: '#e08a00', loans: 19 },
+  { id: 'd60', label: 'Due in 25–60 months', color: '#1f4f7a', loans: 56 },
+  { id: 'later', label: 'Due after 60 months', color: '#7a8794', loans: 21 },
+  { id: 'verify', label: 'Due date unverified', color: '#7c3aed', loans: 1 },
+];
+
 export default function App() {
   const [initial] = useState(readView);
   const [view, setView] = useState<ViewState>(initial);
@@ -81,6 +90,9 @@ export default function App() {
   useEffect(() => { try { localStorage.setItem('atlas-cmbs-fl', cmbsFlOn ? '1' : '0'); } catch { /* ignore */ } }, [cmbsFlOn]);
   const [cmbsMdOn, setCmbsMdOn] = useState(() => { try { return localStorage.getItem('atlas-cmbs-md') === '1'; } catch { return false; } });
   useEffect(() => { try { localStorage.setItem('atlas-cmbs-md', cmbsMdOn ? '1' : '0'); } catch { /* ignore */ } }, [cmbsMdOn]);
+  // Due-date groups shown on the Miami-Dade CMBS layer (the `band` property of each loan).
+  const [cmbsMdBands, setCmbsMdBands] = useState<string[]>(() => { try { const s = localStorage.getItem('atlas-cmbs-md-bands'); if (s) { const v = JSON.parse(s); if (Array.isArray(v)) return v.filter(x => CMBS_MD_BANDS.some(b => b.id === x)); } } catch { /* ignore */ } return CMBS_MD_BANDS.map(b => b.id); });
+  useEffect(() => { try { localStorage.setItem('atlas-cmbs-md-bands', JSON.stringify(cmbsMdBands)); } catch { /* ignore */ } }, [cmbsMdBands]);
   const [hnOn, setHnOn] = useState(() => { try { return localStorage.getItem('atlas-hernando') === '1'; } catch { return false; } });
   useEffect(() => { try { localStorage.setItem('atlas-hernando', hnOn ? '1' : '0'); } catch { /* ignore */ } }, [hnOn]);
   const [mnOn, setMnOn] = useState(() => { try { return localStorage.getItem('atlas-marion') === '1'; } catch { return false; } });
@@ -381,7 +393,7 @@ export default function App() {
       <nav className="header-actions"><button className="quiet-button" onClick={() => { setReportLot(null); setReportsOpen(true); }}><FolderOpen size={16}/> Property files</button><button className="quiet-button about-button" onClick={() => setAbout(true)}><Info size={16}/> About the data</button><button className="share-button" onClick={share}>{shareMessage === 'Link copied' ? <Check size={16}/> : <Copy size={16}/>}<span>{shareMessage || 'Share view'}</span></button></nav>
     </header>
     <main className="workspace">
-      {metadata && <MapView cmbs={cmbsOn} cmbsFl={cmbsFlOn} cmbsMd={cmbsMdOn} polys={polysOn} hernando={hnOn ? ['areas'] : []} marion={mnOn ? ['areas'] : []} palmCoast={pcOn ? pcLayers : []} citrus={citOn ? citLayers : []} flwmi={fwOn ? fwLayers : []} northPort={npOn ? npLayers : []} charlotte={chOn ? chLayers : []} stLucie={pslOn ? pslLayers : []} lee={leeOn ? leeLayers : []} cocoaBeach={cbOn ? cbLayers : []} brevardUtil={buOn ? buLayers : []} melbourne={mbOn ? mbLayers : []} titusville={tvOn ? tvLayers : []} cocoa={cocoaOn ? cocoaLayers : []} palmBay={palmBayOn ? palmBayLayers : []} hideTransfers={hideTransfers} initial={initial} selected={selected} milieu={view.milieu} zoneFilter={view.zoneFilter} activityTypes={scopeTypes} visible={view.visible} opacity={opacity} focus={focus} addressCoordinates={addressCoordinates}
+      {metadata && <MapView cmbs={cmbsOn} cmbsFl={cmbsFlOn} cmbsMd={cmbsMdOn} cmbsMdBands={cmbsMdBands} polys={polysOn} hernando={hnOn ? ['areas'] : []} marion={mnOn ? ['areas'] : []} palmCoast={pcOn ? pcLayers : []} citrus={citOn ? citLayers : []} flwmi={fwOn ? fwLayers : []} northPort={npOn ? npLayers : []} charlotte={chOn ? chLayers : []} stLucie={pslOn ? pslLayers : []} lee={leeOn ? leeLayers : []} cocoaBeach={cbOn ? cbLayers : []} brevardUtil={buOn ? buLayers : []} melbourne={mbOn ? mbLayers : []} titusville={tvOn ? tvLayers : []} cocoa={cocoaOn ? cocoaLayers : []} palmBay={palmBayOn ? palmBayLayers : []} hideTransfers={hideTransfers} initial={initial} selected={selected} milieu={view.milieu} zoneFilter={view.zoneFilter} activityTypes={scopeTypes} visible={view.visible} opacity={opacity} focus={focus} addressCoordinates={addressCoordinates}
         lotsVisible={lotsVisible} selectedLot={selectedLot} myPins={mine.pins} activeMyPin={activeMine} placing={placing} onPlace={(lng, lat) => void dropPin(lng, lat)} onMyPinClick={id => { setActiveMine(id); setRailOpen(true); }} onMyPinMove={(id, lng, lat) => void movePin(id, lng, lat)} pins={pins} activePin={activePin} onPinClick={choosePin} placePins={!query && browse ? browseList.map(r => ({ id: r.id, title: r.title, coordinates: r.coordinates })) : undefined} placeFit={placeFit} onPlacePinClick={id => { const r = browseList.find(x => x.id === id); if (r) void choose(r); }} onLotClick={lot => void searchLot(lot)} onPointClick={c => void lotAt(c)}
         onSelect={code => { setView(current => ({ ...current, zone: code })); const z = zones.find(x => x.code === code); if (z && scope && zoneCity(z) !== scope) setScope(zoneCity(z)); }}
         onMove={position => setView(current => ({ ...current, ...position }))}/>}
@@ -481,8 +493,8 @@ export default function App() {
             </div>}
             <div className="toggle-row"><span>CMBS loan maturities (Miami-Dade)</span><button className={`toggle ${cmbsMdOn ? 'on' : ''}`} role="switch" aria-checked={cmbsMdOn} aria-label="Show Miami-Dade CMBS loan maturities" onClick={() => { const on = !cmbsMdOn; setCmbsMdOn(on); if (on) setFocus({ coordinates: [-80.27, 25.77], zoom: 9.8, serial: Date.now() }); }}><span/></button></div>
             {cmbsMdOn && <div className="pb-layers">
-              <div className="fw-legend">{[['Due within 12 months', '#b9533f'], ['13–24 months', '#e08a00'], ['25–60 months', '#1f4f7a'], ['Over 60 months', '#7a8794'], ['Due date unverified', '#7c3aed']].map(([l, c]) => <span key={l}><i className="pb-dot" style={{ background: c }}/>{l}</span>)}</div>
-              <small>109 CMBS loans in Miami-Dade (152 trust shares) from SEC EDGAR filings, Jul–Sep 2026. Months are counted from Dec 2, 2026. Circle size shows the balance; a loan with several addresses has one full-size circle and small ones for the rest. Income is not in these filings, so there is no refinance model. 118 points sit on the matched county lot, 8 on a likely lot and 5 at the street address. Not mapped: 345 NW 28 St (Museo Vault), 9401 NW 7 Ave (Value Store It) and 7 of the 8 Miami 8-Pack buildings, which the source does not list.</small>
+              {CMBS_MD_BANDS.map(b => <label key={b.id}><input type="checkbox" checked={cmbsMdBands.includes(b.id)} onChange={e => setCmbsMdBands(cur => e.target.checked ? [...cur, b.id] : cur.filter(x => x !== b.id))}/> <i className="pb-dot" style={{ background: b.color }}/>{b.label} ({b.loans})</label>)}
+              <small>Tick or untick a due date to show or hide its loans. 109 CMBS loans in Miami-Dade (152 trust shares) from SEC EDGAR filings, Jul–Sep 2026. Months are counted from Dec 2, 2026. Circle size shows the balance; a loan with several addresses has one full-size circle and small ones for the rest. Income is not in these filings, so there is no refinance model. 118 points sit on the matched county lot, 8 on a likely lot and 5 at the street address. Not mapped: 345 NW 28 St (Museo Vault), 9401 NW 7 Ave (Value Store It) and 7 of the 8 Miami 8-Pack buildings, which the source does not list.</small>
             </div>}
             <div className="toggle-row"><span>Hernando County utility areas</span><button className={`toggle ${hnOn ? 'on' : ''}`} role="switch" aria-checked={hnOn} aria-label="Show Hernando County water and sewer service areas" onClick={() => setHnOn(v => !v)}><span/></button></div>
             {hnOn && <div className="pb-layers">

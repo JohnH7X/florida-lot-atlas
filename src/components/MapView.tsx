@@ -67,6 +67,8 @@ interface Props {
   cmbsFl?: boolean;
   /** Miami-Dade CMBS loans from SEC filings (public/data/cmbs-miami-dade.geojson). */
   cmbsMd?: boolean;
+  /** Due-date groups (`band` values) to show on the Miami-Dade CMBS layer. */
+  cmbsMdBands?: string[];
   /** Ids from POLY_SETS (Collier, Highlands, Lake overlays) that are switched on. */
   polys?: string[];
   /** Cocoa Beach utility layers that are switched on (ids from CB_LAYERS). */
@@ -460,13 +462,14 @@ export default function MapView(props: Props) {
           // Miami-Dade CMBS loans (SEC EDGAR loan filings): one circle per address, coloured by time left to maturity. No income data, so no refinance model.
           {
             const vis = callbacks.current.cmbsMd ? 'visible' : 'none';
+            const bands: maplibregl.FilterSpecification = ['in', ['get', 'band'], ['literal', callbacks.current.cmbsMdBands || []]];
             instance.addSource('cmbsmd', { type: 'geojson', data: '/data/cmbs-miami-dade.geojson' });
-            instance.addLayer({ id: 'cmbsmd-circle', type: 'circle', source: 'cmbsmd', layout: { visibility: vis, 'circle-sort-key': ['-', 0, ['get', 'size']] }, paint: {
+            instance.addLayer({ id: 'cmbsmd-circle', type: 'circle', source: 'cmbsmd', filter: bands, layout: { visibility: vis, 'circle-sort-key': ['-', 0, ['get', 'size']] }, paint: {
               'circle-color': ['match', ['get', 'band'], 'd12', '#b9533f', 'd24', '#e08a00', 'd60', '#1f4f7a', 'verify', '#7c3aed', '#7a8794'],
               'circle-radius': ['interpolate', ['linear'], ['sqrt', ['get', 'size']], 1500, 6, 12000, 16, 28000, 24],
               'circle-opacity': ['case', ['<=', ['get', 'months'], 24], 0.92, 0.65],
               'circle-stroke-color': '#ffffff', 'circle-stroke-width': ['case', ['<=', ['get', 'months'], 24], 2.5, 1] } });
-            if (instance.getStyle().glyphs) instance.addLayer({ id: 'cmbsmd-label', type: 'symbol', source: 'cmbsmd', minzoom: 12.5, layout: { visibility: vis,
+            if (instance.getStyle().glyphs) instance.addLayer({ id: 'cmbsmd-label', type: 'symbol', source: 'cmbsmd', minzoom: 12.5, filter: bands, layout: { visibility: vis,
               'text-field': ['get', 'title'], 'text-font': ['Noto Sans Regular'], 'text-size': 11, 'text-offset': [0, 1.6], 'text-anchor': 'top', 'text-max-width': 10, 'text-optional': true },
               paint: { 'text-color': '#16283f', 'text-halo-color': '#ffffff', 'text-halo-width': 1.6 } });
             const usd = (n: number) => n >= 1e6 ? `$${(n / 1e6).toFixed(1)}M` : `$${Math.round(n).toLocaleString()}`;
@@ -721,6 +724,10 @@ export default function MapView(props: Props) {
     for (const id of ['cmbsfl-circle', 'cmbsfl-label']) if (m.getLayer(id)) m.setLayoutProperty(id, 'visibility', props.cmbsFl ? 'visible' : 'none');
     for (const id of ['cmbsmd-circle', 'cmbsmd-label']) if (m.getLayer(id)) m.setLayoutProperty(id, 'visibility', props.cmbsMd ? 'visible' : 'none');
   }, [props.cmbs, props.cmbsFl, props.cmbsMd, ready]);
+  useEffect(() => {
+    const m = map.current; if (!m || !ready) return;
+    for (const id of ['cmbsmd-circle', 'cmbsmd-label']) if (m.getLayer(id)) m.setFilter(id, ['in', ['get', 'band'], ['literal', props.cmbsMdBands || []]]);
+  }, [props.cmbsMdBands, ready]);
   useEffect(() => { if (ready) { refreshPolyRef.current(); refreshVsRef.current(); } }, [props.hernando, props.marion, props.polys, ready]);
   useEffect(() => {
     const m = map.current; if (!m || !ready) return;
