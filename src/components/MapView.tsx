@@ -65,6 +65,8 @@ interface Props {
   cmbs?: boolean;
   /** Florida-wide CMBS loans maturing 2026–2028 with a modeled funding gap (public/data/cmbs-florida-gaps.geojson). */
   cmbsFl?: boolean;
+  /** Miami-Dade CMBS loans from SEC filings (public/data/cmbs-miami-dade.geojson). */
+  cmbsMd?: boolean;
   /** Ids from POLY_SETS (Collier, Highlands, Lake overlays) that are switched on. */
   polys?: string[];
   /** Cocoa Beach utility layers that are switched on (ids from CB_LAYERS). */
@@ -410,6 +412,13 @@ export default function MapView(props: Props) {
             instance.on('mouseleave', 'place-pins', () => { if (instance) instance.getCanvas().style.cursor = ''; });
             instance.on('click', 'place-pins', e => { const id = e.features?.[0]?.properties?.id; if (id) callbacks.current.onPlacePinClick?.(String(id)); });
           }
+          // One CMBS popup per click: when two CMBS layers sit under the click, both loans go in the same popup instead of covering each other.
+          let cmbsPop: { ev: unknown; popup: maplibregl.Popup; html: string } | null = null;
+          const openCmbs = (ev: unknown, at: maplibregl.LngLat, html: string) => {
+            if (!instance) return;
+            if (cmbsPop && cmbsPop.ev === ev) { cmbsPop.html = `${html}<hr>${cmbsPop.html}`; cmbsPop.popup.setHTML(`<div class="cmbs-scroll">${cmbsPop.html}</div>`); return; }
+            cmbsPop = { ev, html, popup: new maplibregl.Popup({ maxWidth: '340px', className: 'cmbs-pop', focusAfterOpen: false }).setLngLat(at).setHTML(`<div class="cmbs-scroll">${html}</div>`).addTo(instance) };
+          };
           // CMBS loans with scheduled maturities (Debt Maturity Hunter): circles sized by balance, coloured by research priority.
           for (const [pfx, url] of [['cmbs', '/data/cmbs-fort-lauderdale.geojson'], ['cmbsfl', '/data/cmbs-florida-gaps.geojson']] as const) {
             const vis = (pfx === 'cmbs' ? callbacks.current.cmbs : callbacks.current.cmbsFl) ? 'visible' : 'none';
@@ -442,10 +451,57 @@ export default function MapView(props: Props) {
                 ['Priority', score === null ? String(band) : `${score}/100 · ${band}`], ['Status', `${p.status}${p.specialServicing === true || p.specialServicing === 'true' ? ' · special servicing' : ''}${p.modified && p.modified !== 'null' ? ` · modified ${p.modified}` : ''}`],
               ];
               if (p.tenants) rows.push(['Top tenants', String(p.tenants)]);
-              new maplibregl.Popup({ maxWidth: '330px', className: 'cmbs-pop' }).setLngLat(e.lngLat).setHTML(
+              openCmbs(e.originalEvent, e.lngLat,
                 `<b>${esc(p.title)}</b><div class="cmbs-sub">${esc(p.type)} · ${esc(p.address)}</div><table>${rows.map(([k, v]) => `<tr><td>${esc(k)}</td><td>${esc(v)}</td></tr>`).join('')}</table>` +
                 `<div class="cmbs-note">*7% rate, 25-yr amortization, 1.25x DSCR, 8% debt yield. Screening model only. Data as of ${esc(p.asOf)}, ${esc(p.trust)}.</div>` +
-                `<a href="${esc(p.url)}" target="_blank" rel="noopener">Loan page</a>${p.filing && p.filing !== 'null' ? ` · <a href="${esc(p.filing)}" target="_blank" rel="noopener">SEC filing</a>` : ''}`).addTo(instance);
+                `<a href="${esc(p.url)}" target="_blank" rel="noopener">Loan page</a>${p.filing && p.filing !== 'null' ? ` · <a href="${esc(p.filing)}" target="_blank" rel="noopener">SEC filing</a>` : ''}`);
+            });
+          }
+          // Miami-Dade CMBS loans (SEC EDGAR loan filings): one circle per address, coloured by time left to maturity. No income data, so no refinance model.
+          {
+            const vis = callbacks.current.cmbsMd ? 'visible' : 'none';
+            instance.addSource('cmbsmd', { type: 'geojson', data: '/data/cmbs-miami-dade.geojson' });
+            instance.addLayer({ id: 'cmbsmd-circle', type: 'circle', source: 'cmbsmd', layout: { visibility: vis, 'circle-sort-key': ['-', 0, ['get', 'size']] }, paint: {
+              'circle-color': ['match', ['get', 'band'], 'd12', '#b9533f', 'd24', '#e08a00', 'd60', '#1f4f7a', 'verify', '#7c3aed', '#7a8794'],
+              'circle-radius': ['interpolate', ['linear'], ['sqrt', ['get', 'size']], 1500, 6, 12000, 16, 28000, 24],
+              'circle-opacity': ['case', ['<=', ['get', 'months'], 24], 0.92, 0.65],
+              'circle-stroke-color': '#ffffff', 'circle-stroke-width': ['case', ['<=', ['get', 'months'], 24], 2.5, 1] } });
+            if (instance.getStyle().glyphs) instance.addLayer({ id: 'cmbsmd-label', type: 'symbol', source: 'cmbsmd', minzoom: 12.5, layout: { visibility: vis,
+              'text-field': ['get', 'title'], 'text-font': ['Noto Sans Regular'], 'text-size': 11, 'text-offset': [0, 1.6], 'text-anchor': 'top', 'text-max-width': 10, 'text-optional': true },
+              paint: { 'text-color': '#16283f', 'text-halo-color': '#ffffff', 'text-halo-width': 1.6 } });
+            const usd = (n: number) => n >= 1e6 ? `$${(n / 1e6).toFixed(1)}M` : `$${Math.round(n).toLocaleString()}`;
+            const esc = (s: unknown) => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c] as string));
+            instance.on('mouseenter', 'cmbsmd-circle', () => { if (instance) instance.getCanvas().style.cursor = 'pointer'; });
+            instance.on('mouseleave', 'cmbsmd-circle', () => { if (instance) instance.getCanvas().style.cursor = ''; });
+            instance.on('click', 'cmbsmd-circle', e => {
+              const f = e.features?.[0]; if (!f || !instance) return;
+              const p = f.properties as Record<string, any>;
+              const has = (k: string) => p[k] !== null && p[k] !== undefined && p[k] !== 'null' && p[k] !== '';
+              const n = Number(p.nShares), multi = Number(p.addresses) > 1;
+              const more = new Set((e.features || []).map(x => x.properties?.loan)).size - 1;
+              let shares: { t: string; n: string; b: number; s: string; a: string; x?: string }[] = [];
+              try { shares = JSON.parse(String(p.shares)); } catch { /* leave empty */ }
+              const rows: [string, string][] = [
+                ['Balance', usd(Number(p.balance)) + (n > 1 ? ` (${n} listed shares added)` : ' (this trust’s share)')],
+                ['Matures', `${p.maturity} (${Number(p.months) < 1 ? 'under 1' : p.months} mo)`], ['Rate', `${(Number(p.rate) * 100).toFixed(2)}%`],
+                ...(has('original') ? [['Original amount', usd(Number(p.original))] as [string, string]] : []),
+                ...(has('originated') ? [['Originated', String(p.originated)] as [string, string]] : []),
+                ...(has('units') ? [['Units or keys', String(p.units)] as [string, string]] : []),
+                ...(multi ? [['Loan covers', String(p.loanAddress)] as [string, string]] : []),
+                ...(has('owner') ? [['County owner', String(p.owner)] as [string, string]] : []),
+                ...(has('folio') ? [['Folio', String(p.folio)] as [string, string]] : []),
+                ...(has('use') ? [['County use', String(p.use)] as [string, string]] : []),
+              ];
+              const where = p.how === 'street' ? 'Location is approximate (street address only, no county lot matched).'
+                : p.how === 'likely' ? `Likely lot: the county lists it as ${p.site}. Check it.`
+                : Number(p.condo) === 1 ? 'Condo building with many owners, so no owner is shown.' : '';
+              const notes = [multi ? 'The balance is for the whole loan, not this building alone.' : '', has('note') ? String(p.note) : '', where].filter(Boolean);
+              openCmbs(e.originalEvent, e.lngLat,
+                `<b>${esc(p.title)}</b><div class="cmbs-sub">${esc(p.type)} · ${esc(p.address)}</div><table>${rows.map(([k, v]) => `<tr><td>${esc(k)}</td><td>${esc(v)}</td></tr>`).join('')}</table>` +
+                (more > 0 ? `<div class="cmbs-note">${more} more ${more === 1 ? 'loan' : 'loans'} in this layer under your click. Zoom in to separate them.</div>` : '') +
+                (notes.length ? `<div class="cmbs-flag">${notes.map(esc).join('<br>')}</div>` : '') +
+                `<div class="cmbs-sub cmbs-sh">${shares.length > 1 ? 'Trust shares' : 'Trust'}</div><div class="cmbs-shares">${shares.map(s => `<div><span>${esc(s.t)} · loan ${esc(s.n)}<br><small>${esc(s.s === 'Not stated' ? 'Servicer not stated' : s.s)} · ${esc(s.a)}${s.x ? ` · due ${esc(s.x)}, not added` : ''}</small></span><b>${usd(s.b)}</b></div>`).join('')}</div>` +
+                '<div class="cmbs-note">SEC EDGAR loan filings, Jul–Sep 2026. The loan may since be extended or paid off. Shares can overlap or cover property elsewhere.</div>');
             });
           }
           instance.addLayer({ id: 'lot-selected-fill', type: 'fill', source: 'lot-selected', paint: { 'fill-color': '#f2c200', 'fill-opacity': 0.28 } });
@@ -663,7 +719,8 @@ export default function MapView(props: Props) {
     const m = map.current; if (!m || !ready) return;
     for (const id of ['cmbs-circle', 'cmbs-label']) if (m.getLayer(id)) m.setLayoutProperty(id, 'visibility', props.cmbs ? 'visible' : 'none');
     for (const id of ['cmbsfl-circle', 'cmbsfl-label']) if (m.getLayer(id)) m.setLayoutProperty(id, 'visibility', props.cmbsFl ? 'visible' : 'none');
-  }, [props.cmbs, props.cmbsFl, ready]);
+    for (const id of ['cmbsmd-circle', 'cmbsmd-label']) if (m.getLayer(id)) m.setLayoutProperty(id, 'visibility', props.cmbsMd ? 'visible' : 'none');
+  }, [props.cmbs, props.cmbsFl, props.cmbsMd, ready]);
   useEffect(() => { if (ready) { refreshPolyRef.current(); refreshVsRef.current(); } }, [props.hernando, props.marion, props.polys, ready]);
   useEffect(() => {
     const m = map.current; if (!m || !ready) return;
