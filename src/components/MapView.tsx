@@ -490,6 +490,8 @@ export default function MapView(props: Props) {
                 ...(has('original') ? [['Original amount', usd(Number(p.original))] as [string, string]] : []),
                 ...(has('originated') ? [['Originated', String(p.originated)] as [string, string]] : []),
                 ...(has('units') ? [['Units or keys', String(p.units)] as [string, string]] : []),
+                ...(has('noi') ? [[`Net income (${p.noiLabel})`, usd(Number(p.noi))] as [string, string]] : []),
+                ...(has('value') ? [['Appraised value', `${usd(Number(p.value))}${has('valueDate') ? ` (${p.valueDate})` : ''}`] as [string, string]] : []),
                 ...(multi ? [['Loan covers', String(p.loanAddress)] as [string, string]] : []),
                 ...(has('owner') ? [['County owner', String(p.owner)] as [string, string]] : []),
                 ...(has('folio') ? [['Folio', String(p.folio)] as [string, string]] : []),
@@ -504,7 +506,7 @@ export default function MapView(props: Props) {
                 (more > 0 ? `<div class="cmbs-note">${more} more ${more === 1 ? 'loan' : 'loans'} in this layer under your click. Zoom in to separate them.</div>` : '') +
                 (notes.length ? `<div class="cmbs-flag">${notes.map(esc).join('<br>')}</div>` : '') +
                 `<div class="cmbs-sub cmbs-sh">${shares.length > 1 ? 'Trust shares' : 'Trust'}</div><div class="cmbs-shares">${shares.map(s => `<div><span>${esc(s.t)} · loan ${esc(s.n)}<br><small>${esc(s.s === 'Not stated' ? 'Servicer not stated' : s.s)} · ${esc(s.a)}${s.x ? ` · due ${esc(s.x)}, not added` : ''}${s.d ? ` · due ${esc(s.d)}` : ''}</small></span><b>${usd(s.b)}</b></div>`).join('')}</div>` +
-                '<div class="cmbs-note">SEC EDGAR loan filings, Jul–Sep 2026. The loan may since be extended or paid off. Shares can overlap or cover property elsewhere.</div>');
+                `<div class="cmbs-note">${esc(has('src') ? p.src : 'SEC EDGAR loan filings, Jul–Sep 2026')}. The loan may since be extended or paid off. Shares can overlap or cover property elsewhere.</div>`);
             });
           }
           instance.addLayer({ id: 'lot-selected-fill', type: 'fill', source: 'lot-selected', paint: { 'fill-color': '#f2c200', 'fill-opacity': 0.28 } });
