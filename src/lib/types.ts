@@ -58,4 +58,4 @@ export const FAMILIES: Record<string, { label: string; color: string }> = {
 };
 
 /** A property sent from another app (e.g. DRE) through the link's `props` parameter. */
-export interface Pin { n: number; lng: number; lat: number; addr: string; stars: number }
+export interface Pin { n: number; lng: number; lat: number; addr: string; stars: number; loan?: string }

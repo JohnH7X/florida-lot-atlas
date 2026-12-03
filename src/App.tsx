@@ -2,6 +2,7 @@ import { Fragment, useEffect, useRef, useState } from 'react';
 import { ArrowUpRight, Check, ChevronDown, ChevronLeft, ChevronRight, Copy, Eye, FolderOpen, Info, Layers, MapPin, RotateCcw, Search, ShieldAlert, SlidersHorizontal, X } from 'lucide-react';
 import MapView from './components/MapView';
 import LotPanel from './components/LotPanel';
+import LoanBox, { readLoan, shortMoney, type Loan } from './components/LoanBox';
 import Reports from './components/Reports';
 import type { LotSnapshot } from './lib/files';
 import { changeMilieu, selectDropdownZone, zonesForType } from './lib/zoning';
@@ -38,6 +39,7 @@ export default function App() {
   const [initial] = useState(readView);
   const [view, setView] = useState<ViewState>(initial);
   const [pins, setPins] = useState<Pin[]>(() => readProps());
+  const [linkedLoan, setLinkedLoan] = useState<{ addr: string; loan: Loan } | null>(null);
   const [activePin, setActivePin] = useState<number | null>(null);
   const [zones, setZones] = useState<Zone[]>([]);
   const [metadata, setMetadata] = useState<Metadata | null>(null);
@@ -224,7 +226,7 @@ export default function App() {
       const next = readView();
       // A link that only carries properties (no lng/lat) must not reset the view: the map fits to those properties instead.
       if (/(^|[#&])lng=/.test(window.location.hash) || !readProps().length) { setView(next); setFocus({ coordinates: [next.lng, next.lat], zoom: next.zoom, serial: Date.now() }); }
-      const o = readOpen(); if (o.open) void openLinked(o.addr, [next.lng, next.lat]);
+      const o = readOpen(); if (o.open) void openLinked(o.addr, [next.lng, next.lat], o.loan);
       const np = readProps(); if (np.length) { setPins(np); setActivePin(null); }
     };
     window.addEventListener('hashchange', onHash);
@@ -236,7 +238,7 @@ export default function App() {
     if (!metadata || linkedDone.current || !linkedOpen.current.open) return;
     linkedDone.current = true;
     const v = readView();
-    void openLinked(linkedOpen.current.addr, [v.lng, v.lat]);
+    void openLinked(linkedOpen.current.addr, [v.lng, v.lat], linkedOpen.current.loan);
   }, [metadata]);
 
   useEffect(() => {
@@ -301,20 +303,22 @@ export default function App() {
   function choosePin(p: Pin) {
     setActivePin(p.n);
     if (window.innerWidth < 760) setRailOpen(false);
-    void openLinked(p.addr, [p.lng, p.lat]);
+    void openLinked(p.addr, [p.lng, p.lat], p.loan);
   }
-  async function openLinked(addr: string, coordinates: [number, number]) {
+  async function openLinked(addr: string, coordinates: [number, number], loanText?: string) {
+    const sent = readLoan(loanText); setLinkedLoan(sent && addr ? { addr, loan: sent } : null);
+    if (sent) setSelectedLot(null); // never show the previous parcel under this loan
     const id = ++lotSearchId.current;
     setLotState('loading'); setLotsVisible(true);
     setSelectedAddress(addr); setAddressCoordinates(addr ? coordinates : null);
     try {
       const lot = await lotAtPoint(coordinates, undefined, addr);
       if (id !== lotSearchId.current) return;
-      if (!lot) { setLotState('notfound'); return; }
+      if (!lot) { if (sent) { setFocus({ coordinates, zoom: 17, serial: Date.now() }); } setLotState('notfound'); return; }
       setSelectedLot(lot); setLastLot(''); setLotState('idle');
       const center = lotCenter(lot);
       if (center) { void scopeAt(center, true); setFocus({ coordinates: center, zoom: 18, serial: Date.now() }); }
-    } catch { if (id === lotSearchId.current) setLotState('error'); }
+    } catch { if (id === lotSearchId.current) { if (sent) setFocus({ coordinates, zoom: 17, serial: Date.now() }); setLotState('error'); } }
   }
   async function lotAt(coordinates: [number, number]) {
     const id = ++lotSearchId.current;
@@ -380,6 +384,8 @@ export default function App() {
     </> : null;
   }
   const lotPoint = addressCoordinates;
+  // Shown only while that property is the one selected: picking another lot clears the address.
+  const shownLoan = linkedLoan && linkedLoan.addr === selectedAddress ? linkedLoan.loan : null;
 
   return <div className="atlas-app">
     <header className="topbar">
@@ -423,7 +429,7 @@ export default function App() {
           {!query && !selectedLot && <p className="search-hint">Search an address, city, hotel or attraction, or zoom in and click any yellow parcel.</p>}
           {pins.length > 0 && <div className="pin-list">
             <div className="pin-list-head"><strong>Properties sent from DRE ({pins.length})</strong><button className="text-button" onClick={() => { setPins([]); setActivePin(null); }}><X size={12}/> Clear</button></div>
-            {pins.map(p => <button key={p.n} className={`pin-row ${activePin === p.n ? 'on' : ''}`} onClick={() => choosePin(p)}><i className={`dre-pin small${p.stars ? ' rated' : ''}`}>{p.n}</i><span>{p.addr || `${p.lat.toFixed(5)}, ${p.lng.toFixed(5)}`}</span>{p.stars > 0 && <em>{'★'.repeat(p.stars)}</em>}</button>)}
+            {pins.map(p => <button key={p.n} className={`pin-row ${activePin === p.n ? 'on' : ''}`} onClick={() => choosePin(p)}><i className={`dre-pin small${p.stars ? ' rated' : ''}`}>{p.n}</i><span>{p.addr || `${p.lat.toFixed(5)}, ${p.lng.toFixed(5)}`}</span>{(readLoan(p.loan)?.gap || 0) > 0 && <em className="gap-tag">Gap {shortMoney(readLoan(p.loan)!.gap!)}</em>}{p.stars > 0 && <em>{'★'.repeat(p.stars)}</em>}</button>)}
           </div>}
         </section>
         <MyPinsPanel pins={mine.pins} placing={placing} activeId={activeMine} fileName="my-florida-pins.csv" canPinParcel={!!selectedLot && !!lotCenter(selectedLot)} hideTransfers={hideTransfers} onToggleTransfers={() => setHideTransfers(v => !v)}
@@ -552,7 +558,8 @@ export default function App() {
         </details>
       </aside>
       {selectedLot?.geometry && lotState !== 'nogeometry'
-        ? <LotPanel lot={selectedLot} address={selectedAddress} preferPoint={lotPoint} zoneLine={selected ? zoneSummary(selected) : undefined} zoneDetails={selected ? zoneBody(selected) : undefined} zoneText={selected ? zoneText(selected) : undefined} zoneGrid={selected?.grid} onReport={snap => { setReportLot(snap); setReportsOpen(true); }} onClose={() => { clearLot(); setSelectedAddress(''); setAddressCoordinates(null); }}/>
+        ? <LotPanel loan={shownLoan ? <LoanBox loan={shownLoan}/> : undefined} lot={selectedLot} address={selectedAddress} preferPoint={lotPoint} zoneLine={selected ? zoneSummary(selected) : undefined} zoneDetails={selected ? zoneBody(selected) : undefined} zoneText={selected ? zoneText(selected) : undefined} zoneGrid={selected?.grid} onReport={snap => { setReportLot(snap); setReportsOpen(true); }} onClose={() => { clearLot(); setSelectedAddress(''); setAddressCoordinates(null); }}/>
+        : shownLoan && !selectedLot ? <section className="detail-card" aria-label="Loan from DRE" style={detailDrag.style}><header className="detail-head drag-handle" {...detailDrag.handle}><span className="grip" aria-hidden="true"/><div><div className="eyebrow">LOAN FROM DRE</div><p className="detail-address">{selectedAddress}</p></div><button className="icon-button" onClick={() => { setSelectedAddress(''); setAddressCoordinates(null); }} aria-label="Close loan"><X size={18}/></button></header><LoanBox loan={shownLoan}/></section>
         : selected ? <section className="detail-card" aria-label="Selected zoning area" style={detailDrag.style}><header className="detail-head drag-handle" {...detailDrag.handle}><span className="grip" aria-hidden="true"/><div><div className="eyebrow">ZONING DISTRICT · NEW YORK CITY</div><h2>{`District ${selected.number}`}</h2><p className="detail-address">{zoneSummary(selected)}</p></div><button className="icon-button" onClick={() => chooseZone('')} aria-label="Close area details"><X size={18}/></button></header>{zoneBody(selected)}</section>
         : <div className="map-instruction"><MapPin size={17}/><span>Click a lot or area to explore it</span></div>}
       <button className="extent-button" onClick={reset}><RotateCcw size={14}/> Florida overview</button>

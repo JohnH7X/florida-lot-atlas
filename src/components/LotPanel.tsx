@@ -45,6 +45,8 @@ interface Props {
   address?: string;
   preferPoint?: [number, number] | null;
   /** One-line zone summary shown under the title, and its full details (collapsed). */
+  /** The loan DRE sent with this property. */
+  loan?: ReactNode;
   zoneLine?: ReactNode;
   zoneDetails?: ReactNode;
   /** Plain-text zone summary and grid link, for reports. */
@@ -57,7 +59,7 @@ interface Props {
 /** Everything about one selected parcel, in a single card. */
 const realMaterial = (m: string) => (m && !/^(\d+|unk|unknown|other|oth)$/i.test(m) ? m : '');
 const fmtLine = (l: { feet: number; size: number | null; material: string; kind?: string }) => `${l.feet < 1 ? 'Touches the lot' : `${Math.round(l.feet)} ft`}${l.size ? ` · ${l.size} in` : ''}${realMaterial(l.material) ? ` ${realMaterial(l.material)}` : ''}${l.kind ? ` · ${l.kind}` : ''}`;
-export default function LotPanel({ lot, address, preferPoint, zoneLine, zoneDetails, zoneText, zoneGrid, onReport, onClose }: Props) {
+export default function LotPanel({ lot, address, preferPoint, zoneLine, zoneDetails, zoneText, zoneGrid, loan, onReport, onClose }: Props) {
   const [units, setUnits] = useState<Unit[] | null>(null);
   const [copied, setCopied] = useState(false);
   // The chosen tab stays open as you move from parcel to parcel; the map reads it to tailor the hover label.
@@ -263,6 +265,7 @@ export default function LotPanel({ lot, address, preferPoint, zoneLine, zoneDeta
       <button className="icon-button" onClick={onClose} aria-label="Close parcel details"><X size={18}/></button>
     </header>
 
+    {loan}
     {zoneLine && <details className="zone-line"><summary>{zoneLine}<ChevronDown size={14}/></summary><div className="zone-line-body">{zoneDetails}</div></details>}
 
     {units === null && <p className="detail-note" role="status">{isCountyOutline(lot)

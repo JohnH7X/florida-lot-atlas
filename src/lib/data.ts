@@ -29,7 +29,7 @@ export function readView(hash = window.location.hash): ViewState {
     zoneFilter: (p.get('filter') || '').slice(0, 30), activity: (p.get('use') || '').slice(0, 50), visible: p.get('layer') !== 'off' };
 }
 
-/** `#props=[[lng,lat,"address",stars],…]` puts several properties on the map as numbered pins (max 300). */
+/** `#props=[[lng,lat,"address",stars,"loan"],…]` puts several properties on the map as numbered pins (max 300). */
 export function readProps(hash = window.location.hash): Pin[] {
   const raw = new URLSearchParams(hash.replace(/^#/, '')).get('props');
   if (!raw) return [];
@@ -42,19 +42,19 @@ export function readProps(hash = window.location.hash): Pin[] {
       const lng = Number(row[0]), lat = Number(row[1]);
       if (!Number.isFinite(lng) || !Number.isFinite(lat) || lng < -88.5 || lng > -79 || lat < 23.8 || lat > 31.6) continue;
       const stars = Math.max(0, Math.min(5, Math.round(Number(row[3]) || 0)));
-      out.push({ n: out.length + 1, lng, lat, addr: String(row[2] || '').slice(0, 160), stars });
+      out.push({ n: out.length + 1, lng, lat, addr: String(row[2] || '').slice(0, 160), stars, loan: typeof row[4] === 'string' ? row[4].slice(0, 160) : undefined });
     }
     return out;
   } catch { return []; }
 }
 export function encodeProps(pins: Pin[]): string {
-  return pins.length ? '&props=' + encodeURIComponent(JSON.stringify(pins.map(p => [Number(p.lng.toFixed(6)), Number(p.lat.toFixed(6)), p.addr, p.stars]))) : '';
+  return pins.length ? '&props=' + encodeURIComponent(JSON.stringify(pins.map(p => [Number(p.lng.toFixed(6)), Number(p.lat.toFixed(6)), p.addr, p.stars, ...(p.loan ? [p.loan] : [])]))) : '';
 }
 
 /** A link can ask the atlas to open the parcel at its coordinates: `#lng=…&lat=…&open=1&addr=123+Main+St`. */
-export function readOpen(hash = window.location.hash): { open: boolean; addr: string } {
+export function readOpen(hash = window.location.hash): { open: boolean; addr: string; loan: string } {
   const p = new URLSearchParams(hash.replace(/^#/, ''));
-  return { open: p.get('open') === '1', addr: (p.get('addr') || '').slice(0, 160) };
+  return { open: p.get('open') === '1', addr: (p.get('addr') || '').slice(0, 160), loan: (p.get('loan') || '').slice(0, 160) };
 }
 
 export function encodeView(view: ViewState): string {
