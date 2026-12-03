@@ -343,3 +343,6 @@ body:has(.cmbs-pop) .lot-status{display:none}.cmbs-pop .maplibregl-popup-content
 .loan-box dl{margin:0;display:block}.loan-box dl div{display:flex;justify-content:space-between;gap:12px;padding:3px 0;border:0}.loan-box dt{margin:0;color:#5f665f}.loan-box dd{margin:0;text-align:right;font-weight:600}
 .loan-box p{margin:6px 0 0;font-size:11.5px;color:#5f665f}.loan-box p.warn{color:#8a4b00;font-weight:600}
 .pin-row em.gap-tag{color:#b3261e;font-style:normal;font-weight:700;white-space:nowrap}
+.loan-pop{z-index:5}.loan-pop .maplibregl-popup-content{width:300px;max-height:min(460px,60vh);overflow-y:auto;padding:12px 14px}.loan-pop b{display:block;padding-right:18px;font-size:13.5px}.loan-pop .loan-box{margin:8px 0}
+.loan-pop-more{width:100%;padding:8px;border-radius:6px;background:#27402f;color:#fff;font-size:12.5px;font-weight:600}
+@media(max-width:759px){.maplibregl-popup.loan-pop{position:fixed!important;transform:none!important;top:auto!important;left:10px!important;right:10px!important;bottom:10px!important;max-width:none!important;z-index:30}.loan-pop .maplibregl-popup-content{width:100%;max-height:70vh}.loan-pop .maplibregl-popup-tip{display:none}}

@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
+import { createRoot, type Root } from 'react-dom/client';
+import LoanBox, { readLoan } from './LoanBox';
 import maplibregl, { type Map as LibreMap, type ExpressionSpecification, type FilterSpecification, type StyleSpecification } from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import { CMBS_COUNTIES } from '../lib/cmbsCounties';
@@ -120,6 +122,37 @@ export default function MapView(props: Props) {
   const refreshPolyRef = useRef<() => void>(() => {});
   const refreshVsRef = useRef<() => void>(() => {});
   const pinMarkers = useRef<maplibregl.Marker[]>([]);
+  // The loan card beside a pin sent from DRE.
+  const loanPop = useRef<{ popup: maplibregl.Popup; root: Root } | null>(null);
+  function closeLoanPop() {
+    const p = loanPop.current; if (!p) return;
+    loanPop.current = null; p.popup.remove(); setTimeout(() => p.root.unmount());
+  }
+  function openLoanPop(m: LibreMap, p: Pin) {
+    closeLoanPop();
+    const loan = readLoan(p.loan); if (!loan) return false;
+    const box = document.createElement('div'), root = createRoot(box);
+    const [title, ...rest] = (p.addr || 'Property').split(' · ');
+    root.render(<div className="loan-pop-body"><b>{title}</b>{rest.length > 0 && <div className="cmbs-sub">{rest[0]}</div>}<LoanBox loan={loan}/>
+      <button className="loan-pop-more" onClick={() => { closeLoanPop(); callbacks.current.onPinClick?.(p); }}>Open lot details</button></div>);
+    const popup = new maplibregl.Popup({ maxWidth: '320px', className: 'cmbs-pop loan-pop', focusAfterOpen: false, offset: { center: [0, 0], top: [0, 6], 'top-left': [0, 6], 'top-right': [0, 6], bottom: [0, -33], 'bottom-left': [0, -33], 'bottom-right': [0, -33], left: [17, -20], right: [-17, -20] } as maplibregl.Offset })
+      .setLngLat([p.lng, p.lat]).setDOMContent(box).addTo(m);
+    loanPop.current = { popup, root };
+    // Slide the map so the whole card is visible (on phones the card sits at the bottom of the screen instead).
+    if (window.innerWidth >= 760) setTimeout(() => {
+      if (loanPop.current?.popup !== popup) return;
+      const c = m.getContainer().getBoundingClientRect(), r = box.parentElement!.getBoundingClientRect();
+      const rail = document.querySelector('.explorer, [aria-label="Map explorer"]')?.getBoundingClientRect();
+      const left = rail && rail.left < c.left + 60 && rail.right > c.left ? rail.right + 50 : c.left + 12;
+      const dx = r.left < left ? r.left - left : r.right > c.right - 12 ? r.right - c.right + 12 : 0;
+      const dy = r.top < c.top + 12 ? r.top - c.top - 12 : r.bottom > c.bottom - 12 ? r.bottom - c.bottom + 12 : 0;
+      if (dx || dy) m.panBy([dx, dy], { duration: 300 });
+    }, 60);
+    popup.on('close', () => { if (loanPop.current?.popup === popup) closeLoanPop(); });
+    return true;
+  }
+  // A new list, a cleared list or a pin opened from the side list replaces the card.
+  useEffect(() => { closeLoanPop(); }, [props.pins, props.activePin]);
   const [saleColors, setSaleColors] = useState(() => { try { return localStorage.getItem('atlas-sale-colors') !== '0'; } catch { return true; } });
   const [saleCounts, setSaleCounts] = useState<{ s2026: number; s2025: number; sOlder: number; none: number } | null>(null);
 
@@ -138,7 +171,7 @@ export default function MapView(props: Props) {
       const num = document.createElement('span'); num.textContent = String(p.n); shape.appendChild(num);
       el.appendChild(shape);
       el.title = `${p.n}. ${p.addr || 'Property'}${p.stars ? ' ' + '★'.repeat(p.stars) : ''}`;
-      el.addEventListener('click', ev => { ev.stopPropagation(); callbacks.current.onPinClick?.(p); });
+      el.addEventListener('click', ev => { ev.stopPropagation(); if (!openLoanPop(m, p)) callbacks.current.onPinClick?.(p); });
       pinMarkers.current.push(new maplibregl.Marker({ element: el, anchor: 'bottom' }).setLngLat([p.lng, p.lat]).addTo(m));
     }
   }, [props.pins, props.activePin, ready]);
