@@ -52,9 +52,9 @@ export function encodeProps(pins: Pin[]): string {
 }
 
 /** A link can ask the atlas to open the parcel at its coordinates: `#lng=…&lat=…&open=1&addr=123+Main+St`. */
-export function readOpen(hash = window.location.hash): { open: boolean; addr: string; loan: string } {
+export function readOpen(hash = window.location.hash): { open: boolean; addr: string; loan: string; parcel: string } {
   const p = new URLSearchParams(hash.replace(/^#/, ''));
-  return { open: p.get('open') === '1', addr: (p.get('addr') || '').slice(0, 160), loan: (p.get('loan') || '').slice(0, 160) };
+  return { open: p.get('open') === '1', addr: (p.get('addr') || '').slice(0, 160), loan: (p.get('loan') || '').slice(0, 160), parcel: (p.get('parcel') || '').slice(0, 60) };
 }
 
 export function encodeView(view: ViewState): string {

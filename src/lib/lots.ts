@@ -8,8 +8,12 @@ export const LOT_MIN_ZOOM = 16;
 export type ParcelProps = { NO_LOT: string; LABEL: string; [field: string]: string | number | null };
 export type LotFeature = Feature<Geometry | null, ParcelProps>;
 
-export function normalizeLot(_input: string): string {
-  return '';
+/** A typed parcel / folio / STRAP / account number, with spaces, dashes and dots removed ('' when it does not look like one). */
+export function normalizeLot(input: string): string {
+  const raw = input.trim();
+  if (!/^[A-Za-z0-9][A-Za-z0-9 .\-]*$/.test(raw) || /[A-Za-z]{3}/.test(raw)) return '';
+  const id = raw.replace(/[^A-Za-z0-9]/g, '').toUpperCase();
+  return id.length >= 6 && id.length <= 30 && (id.match(/\d/g) || []).length >= 5 ? id : '';
 }
 
 const LIGHT = 'OBJECTID,PARCEL_ID,PHY_ADDR1,CO_NO,SALE_PRC1,SALE_YR1,SALE_MO1,SALE_PRC2,SALE_YR2,SALE_MO2';
@@ -141,6 +145,33 @@ export async function lotsInBounds(bounds: [number, number, number, number], sig
   for (const c of results) for (const f of c.features) { const id = String(f.properties.NO_LOT); if (!seen.has(id)) { seen.add(id); features.push(f); } }
   return { type: 'FeatureCollection', features, fromCounty: results.filter(c => c.source === 'county').length, missing: results.filter(c => c.source === 'none').length };
 }
+
+/** Parcels matching a typed parcel ID, from the statewide roll, or from the county appraisers' servers when it is slow or down.
+ *  The statewide roll stores IDs without dashes; counties often keep them. The same ID can exist in two counties, so all matches are returned. */
+export async function findParcels(input: string): Promise<LotFeature[]> {
+  const id = normalizeLot(input); if (!id) return [];
+  const typed = input.trim().toUpperCase().replace(/'/g, "''");
+  const t = withTimeout(15000);
+  try {
+    const data = await query({ where: `PARCEL_ID IN ('${id}', '${typed}')`, returnGeometry: 'true', resultRecordCount: '10' }, t.signal);
+    if (data.features.length) return data.features as LotFeature[];
+  } catch { /* fall through to the county servers */ } finally { t.done(); }
+  const parts = await Promise.all(COUNTY_LAYERS.map(async l => {
+    const c = withTimeout(CELL_TIMEOUT_MS);
+    try {
+      const body = new URLSearchParams({ where: `${l.id} IN ('${id}', '${typed}')`, returnGeometry: 'true', outFields: [l.id, l.addr].filter(Boolean).join(','), outSR: '4326', f: 'geojson' });
+      const r = await fetch(l.url, { method: 'POST', body, signal: c.signal });
+      const data = r.ok ? await r.json() : null;
+      if (!data || data.error || !Array.isArray(data.features)) return [];
+      return (data.features as LotFeature[]).map(f => {
+        const p = f.properties as Record<string, unknown>, pid = String(p[l.id] ?? '').trim();
+        return { ...f, properties: { NO_LOT: `c${l.co}-${pid}`, LABEL: pid, PARCEL_ID: pid, CO_NO: l.co, PHY_ADDR1: l.addr ? String(p[l.addr] ?? '').replace(/\s+/g, ' ').trim() : '', source: `${l.name} County Property Appraiser` } as ParcelProps };
+      });
+    } catch { return []; } finally { c.done(); }
+  }));
+  return parts.flat();
+}
+export const countyOf = (f: LotFeature) => FL_COUNTIES[Number(f.properties.CO_NO) - 11] || '';
 
 /** A parcel by its "<county no>-<parcel id>" key (as stored on pins). */
 export async function lotByParcel(key: string, signal?: AbortSignal): Promise<LotFeature | null> {

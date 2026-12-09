@@ -28,7 +28,7 @@ import { useMyPins } from './lib/myPins';
 import { BROWSE_CHIPS, browseCategory, searchAtlas, type BrowseChip } from './lib/search';
 import { territoryAt } from './lib/territory';
 import { useDrag } from './lib/useDrag';
-import { findLot, lotAtPoint, lotByParcel, lotCenter, lotPinPoint, normalizeLot, pinParcelAt, pointInLot, streetViewUrl, type LotFeature } from './lib/lots';
+import { countyOf, findLot, findParcels, lotAtPoint, lotByParcel, lotCenter, lotPinPoint, normalizeLot, pinParcelAt, pointInLot, streetViewUrl, type LotFeature } from './lib/lots';
 import { CMBS_BANDS, CMBS_COUNTIES } from './lib/cmbsCounties';
 import { FAMILIES, type Metadata, type Pin, type SearchResult, type ViewState, type Zone } from './lib/types';
 
@@ -189,6 +189,7 @@ export default function App() {
   const [shareMessage, setShareMessage] = useState('');
   const [lotsVisible, setLotsVisible] = useState(true);
   const [lastLot, setLastLot] = useState('');
+  const [parcelMatches, setParcelMatches] = useState<LotFeature[]>([]);
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [reportsOpen, setReportsOpen] = useState(false);
   const [reportLot, setReportLot] = useState<LotSnapshot | null>(null);
@@ -226,7 +227,7 @@ export default function App() {
       const next = readView();
       // A link that only carries properties (no lng/lat) must not reset the view: the map fits to those properties instead.
       if (/(^|[#&])lng=/.test(window.location.hash) || !readProps().length) { setView(next); setFocus({ coordinates: [next.lng, next.lat], zoom: next.zoom, serial: Date.now() }); }
-      const o = readOpen(); if (o.open) void openLinked(o.addr, [next.lng, next.lat], o.loan);
+      const o = readOpen(); if (o.open) void openLinked(o.addr, [next.lng, next.lat], o.loan, o.parcel);
       const np = readProps(); if (np.length) { setPins(np); setActivePin(null); }
     };
     window.addEventListener('hashchange', onHash);
@@ -238,7 +239,7 @@ export default function App() {
     if (!metadata || linkedDone.current || !linkedOpen.current.open) return;
     linkedDone.current = true;
     const v = readView();
-    void openLinked(linkedOpen.current.addr, [v.lng, v.lat], linkedOpen.current.loan);
+    void openLinked(linkedOpen.current.addr, [v.lng, v.lat], linkedOpen.current.loan, linkedOpen.current.parcel);
   }, [metadata]);
 
   useEffect(() => {
@@ -305,14 +306,16 @@ export default function App() {
     if (window.innerWidth < 760) setRailOpen(false);
     void openLinked(p.addr, [p.lng, p.lat], p.loan);
   }
-  async function openLinked(addr: string, coordinates: [number, number], loanText?: string) {
+  async function openLinked(addr: string, coordinates: [number, number], loanText?: string, parcel?: string) {
     const sent = readLoan(loanText); setLinkedLoan(sent && addr ? { addr, loan: sent } : null);
     if (sent) setSelectedLot(null); // never show the previous parcel under this loan
     const id = ++lotSearchId.current;
     setLotState('loading'); setLotsVisible(true);
     setSelectedAddress(addr); setAddressCoordinates(addr ? coordinates : null);
     try {
-      const lot = await lotAtPoint(coordinates, undefined, addr);
+      // A parcel key ("<county no>-<PARCEL_ID>") opens the exact unit; lng/lat alone can open a neighbour in a condo building.
+      const byKey = parcel ? await lotByParcel(parcel).catch(() => null) : null;
+      const lot = byKey || await lotAtPoint(coordinates, undefined, addr);
       if (id !== lotSearchId.current) return;
       if (!lot) { if (sent) { setFocus({ coordinates, zoom: 17, serial: Date.now() }); } setLotState('notfound'); return; }
       setSelectedLot(lot); setLastLot(''); setLotState('idle');
@@ -350,6 +353,30 @@ export default function App() {
       if (window.innerWidth < 760) setRailOpen(false);
     } catch { if (id === lotSearchId.current) setLotState('error'); }
   }
+  /** Open a parcel by the ID typed in the search box (all Florida counties). */
+  async function searchParcel(input: string) {
+    const id = ++lotSearchId.current;
+    const key = normalizeLot(input);
+    if (!key) { setLotState('invalid'); return; }
+    setLastLot(input.trim()); setParcelMatches([]); setLotState('loading');
+    try {
+      const found = (await findParcels(input)).filter(f => f.geometry);
+      if (id !== lotSearchId.current) return;
+      if (!found.length) { setLotState('notfound'); return; }
+      if (found.length > 1) { setParcelMatches(found); setLotState('idle'); return; }
+      openParcel(found[0]);
+    } catch { if (id === lotSearchId.current) setLotState('error'); }
+  }
+  function openParcel(lot: LotFeature) {
+    setParcelMatches([]);
+    setSelectedLot(lot); setSelectedAddress(''); setAddressCoordinates(null); setLastLot('');
+    const center = lotCenter(lot);
+    if (!center) { setLotState('nogeometry'); return; }
+    void scopeAt(center, true);
+    setLotState('idle'); setLotsVisible(true); setQuery(''); setResults([]);
+    setFocus({ coordinates: center, zoom: 18.6, serial: Date.now() });
+    if (window.innerWidth < 760) setRailOpen(false);
+  }
   function reset() {
     setView({ ...DEFAULT_VIEW }); setScope(''); setSelectedAddress(''); setQuery(''); setAddressCoordinates(null); clearLot();
     setFocus({ coordinates: [DEFAULT_VIEW.lng, DEFAULT_VIEW.lat], zoom: DEFAULT_VIEW.zoom, serial: Date.now() });
@@ -368,7 +395,7 @@ export default function App() {
       if (window.innerWidth < 760) setRailOpen(false);
     }
   }
-  const lotLike = /^[\d\s]+$/.test(query.trim()) && !!normalizeLot(query);
+  const lotLike = !!normalizeLot(query);
   function zoneSummary(z: Zone) {
     return <span className="zone-summary"><i style={{ background: FAMILIES[z.family]?.color }}/>{z.city ? `District ${z.number} · ${z.type.split(' · ')[1] || FAMILIES[z.family]?.label.replace('Zoning · ', '')}` : z.code}</span>;
   }
@@ -406,7 +433,7 @@ export default function App() {
       <aside className={`explorer-rail compact ${railOpen ? '' : 'collapsed'}`} aria-label="Map explorer" style={railOpen ? railDrag.style : undefined}>
         <div className="rail-heading drag-handle" {...railDrag.handle}><span className="grip" aria-hidden="true"/><div className="eyebrow">FLORIDA · PARCELS, OWNERS, VALUES & SALES</div></div>
         <section className="search-section">
-          <form className="search-input" onSubmit={e => { e.preventDefault(); if (lotLike) void searchLot(query); else if (results[0]) void choose(results[0]); }}><Search size={18}/><input id="atlas-search" value={query} onChange={e => { setQuery(e.target.value); setLotState('idle'); if (e.target.value) setBrowse(null); }} placeholder="Address, city, ZIP, hotel or attraction" autoComplete="off" aria-label="Search a Florida address"/>{query && <button type="button" onClick={() => setQuery('')} aria-label="Clear search"><X size={15}/></button>}</form>
+          <form className="search-input" onSubmit={e => { e.preventDefault(); if (lotLike) void searchParcel(query); else if (results[0]) void choose(results[0]); }}><Search size={18}/><input id="atlas-search" value={query} onChange={e => { setQuery(e.target.value); setLotState('idle'); setParcelMatches([]); if (e.target.value) setBrowse(null); }} placeholder="Address, parcel ID, city, ZIP or hotel" autoComplete="off" aria-label="Search a Florida address"/>{query && <button type="button" onClick={() => setQuery('')} aria-label="Clear search"><X size={15}/></button>}</form>
           {!query && <div className="browse-chips" role="group" aria-label="Browse places">{BROWSE_CHIPS.map(c => <button key={c.id} className={`chip ${browse?.id === c.id ? 'on' : ''}`} onClick={() => setBrowse(b => b?.id === c.id ? null : c)}>{c.label}</button>)}</div>}
           {!query && browse && <div className="search-results">
             <div className="result-heading"><span>{browse.label} {view.zoom <= 7.5 ? 'across Florida' : 'in the map view'} · nearest first</span></div>
@@ -417,13 +444,14 @@ export default function App() {
             {browseState === 'done' && browseList.length === 0 && <div className="search-feedback">Nothing found in this view. Zoom out or pan, then pick the category again.</div>}
             {browseList.map(r => <button key={r.id} className="result" onClick={() => void choose(r)}><MapPin size={16}/><span><strong>{r.title}</strong><small>{r.subtitle}</small></span><ChevronRight size={14}/></button>)}
           </div>}
-          {lotLike && <button className="result lot-result" onClick={() => void searchLot(query)}><span className="lot-dot"/><span><strong>Parcel {normalizeLot(query)}</strong><small>Open this parcel (SWIS + SBL key)</small></span><ChevronRight size={14}/></button>}
+          {lotLike && <button className="result lot-result" onClick={() => void searchParcel(query)}><span className="lot-dot"/><span><strong>Parcel {query.trim()}</strong><small>Open this parcel ID, folio, STRAP or account number (any Florida county)</small></span><ChevronRight size={14}/></button>}
+          {parcelMatches.length > 1 && <div className="results">{parcelMatches.map(f => <button key={String(f.properties.NO_LOT)} className="result lot-result" onClick={() => openParcel(f)}><span className="lot-dot"/><span><strong>Parcel {String(f.properties.LABEL)}</strong><small>{[f.properties.PHY_ADDR1, countyOf(f) && countyOf(f) + ' County'].filter(Boolean).join(' · ')}</small></span><ChevronRight size={14}/></button>)}</div>}
           {searchState === 'loading' && !lotLike && <div className="search-feedback" role="status"><span className="spinner"/> Searching addresses…</div>}
           {searchState === 'error' && <div className="search-feedback error" role="alert">{searchError}</div>}
           {searchState === 'done' && results.length === 0 && !lotLike && <div className="search-feedback">No matching Florida address. Try number, street and city, e.g. 400 S Monroe St Tallahassee.</div>}
           {searchState === 'done' && results.length > 0 && <div className="search-results">{results.map(r => <button key={r.id} className="result" onClick={() => void choose(r)}><MapPin size={16}/><span><strong>{r.title}</strong><small>{r.subtitle}</small></span><ChevronRight size={14}/></button>)}{truncated && <div className="result-heading"><span>Refine your search</span></div>}</div>}
           {lotState === 'loading' && <div className="search-feedback" role="status"><span className="spinner"/> Opening parcel…</div>}
-          {lotState === 'notfound' && <div className="search-feedback">{lastLot ? `No parcel ${lastLot}.` : 'No tax parcel found at this point.'}</div>}
+          {lotState === 'notfound' && <div className="search-feedback">{lastLot ? `No Florida parcel with ID ${lastLot}. Check the number on the county appraiser's site.` : 'No tax parcel found at this point.'}</div>}
           {lotState === 'nogeometry' && <div className="search-feedback">Parcel {selectedLot?.properties.LABEL} has no outline.</div>}
           {lotState === 'error' && <div className="search-feedback error" role="alert">The Florida parcel service did not respond. Try again.</div>}
           {!query && !selectedLot && <p className="search-hint">Search an address, city, hotel or attraction, or zoom in and click any yellow parcel.</p>}
