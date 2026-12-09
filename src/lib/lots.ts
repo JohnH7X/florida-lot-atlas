@@ -156,6 +156,8 @@ export async function findParcels(input: string): Promise<LotFeature[]> {
     const data = await query({ where: `PARCEL_ID IN ('${id}', '${typed}')`, returnGeometry: 'true', resultRecordCount: '10' }, t.signal);
     if (data.features.length) return data.features as LotFeature[];
   } catch { /* fall through to the county servers */ } finally { t.done(); }
+  const acct = await accountLookup(id);
+  if (acct.length) return acct;
   const parts = await Promise.all(COUNTY_LAYERS.map(async l => {
     const c = withTimeout(CELL_TIMEOUT_MS);
     try {
@@ -167,6 +169,31 @@ export async function findParcels(input: string): Promise<LotFeature[]> {
         const p = f.properties as Record<string, unknown>, pid = String(p[l.id] ?? '').trim();
         return { ...f, properties: { NO_LOT: `c${l.co}-${pid}`, LABEL: pid, PARCEL_ID: pid, CO_NO: l.co, PHY_ADDR1: l.addr ? String(p[l.addr] ?? '').replace(/\s+/g, ' ').trim() : '', source: `${l.name} County Property Appraiser` } as ParcelProps };
       });
+    } catch { return []; } finally { c.done(); }
+  }));
+  return parts.flat();
+}
+/** County account numbers (e.g. Brevard's 7-digit tax account) that the statewide roll keeps only in an unindexed field. */
+const ACCOUNT_LAYERS = [
+  { co: 15, name: 'Brevard', url: 'https://gis.brevardfl.gov/gissrv/rest/services/Base_Map/Parcel_New_WKID102100/MapServer/5/query', acct: 'TaxAcct', id: 'Name', test: /^\d{4,8}$/ },
+];
+async function accountLookup(id: string): Promise<LotFeature[]> {
+  const parts = await Promise.all(ACCOUNT_LAYERS.filter(l => l.test.test(id)).map(async l => {
+    const c = withTimeout(CELL_TIMEOUT_MS);
+    try {
+      const body = new URLSearchParams({ where: `${l.acct} = ${Number(id)}`, returnGeometry: 'true', outFields: '*', outSR: '4326', f: 'geojson' });
+      const r = await fetch(l.url, { method: 'POST', body, signal: c.signal });
+      const data = r.ok ? await r.json() : null;
+      if (!data || data.error || !Array.isArray(data.features) || !data.features.length) return [];
+      // Prefer the statewide record (owner, values, sales) for the same parcel ID; keep the county outline if that is slow.
+      return Promise.all((data.features as LotFeature[]).map(async f => {
+        const pid = String((f.properties as Record<string, unknown>)[l.id] ?? '').trim();
+        const state = await lotByParcel(`${l.co}-${pid}`).catch(() => null);
+        if (state) return state;
+        const p = f.properties as Record<string, unknown>;
+        const addr = [p.STREET_NUMBER, p.STREET_DIRECTION_PREFIX, p.STREET_NAME, p.STREET_TYPE].filter(x => x && String(x).trim()).join(' ');
+        return { ...f, properties: { NO_LOT: `c${l.co}-${pid}`, LABEL: pid, PARCEL_ID: pid, CO_NO: l.co, PHY_ADDR1: addr, source: `${l.name} County Property Appraiser` } as ParcelProps };
+      }));
     } catch { return []; } finally { c.done(); }
   }));
   return parts.flat();
