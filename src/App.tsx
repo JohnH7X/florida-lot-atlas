@@ -304,7 +304,7 @@ export default function App() {
   function choosePin(p: Pin) {
     setActivePin(p.n);
     if (window.innerWidth < 760) setRailOpen(false);
-    void openLinked(p.addr, [p.lng, p.lat], p.loan);
+    void openLinked(p.addr, [p.lng, p.lat], p.loan, p.parcel);
   }
   async function openLinked(addr: string, coordinates: [number, number], loanText?: string, parcel?: string) {
     const sent = readLoan(loanText); setLinkedLoan(sent && addr ? { addr, loan: sent } : null);

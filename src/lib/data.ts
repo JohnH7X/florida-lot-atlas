@@ -29,7 +29,8 @@ export function readView(hash = window.location.hash): ViewState {
     zoneFilter: (p.get('filter') || '').slice(0, 30), activity: (p.get('use') || '').slice(0, 50), visible: p.get('layer') !== 'off' };
 }
 
-/** `#props=[[lng,lat,"address",stars,"loan"],…]` puts several properties on the map as numbered pins (max 300). */
+/** `#props=[[lng,lat,"address",stars,"loan","parcel"],…]` puts several properties on the map as numbered pins (max 300).
+ *  "loan" may be null; "parcel" ("<county no>-<PARCEL_ID>") opens that exact parcel when the pin is clicked. */
 export function readProps(hash = window.location.hash): Pin[] {
   const raw = new URLSearchParams(hash.replace(/^#/, '')).get('props');
   if (!raw) return [];
@@ -42,13 +43,13 @@ export function readProps(hash = window.location.hash): Pin[] {
       const lng = Number(row[0]), lat = Number(row[1]);
       if (!Number.isFinite(lng) || !Number.isFinite(lat) || lng < -88.5 || lng > -79 || lat < 23.8 || lat > 31.6) continue;
       const stars = Math.max(0, Math.min(5, Math.round(Number(row[3]) || 0)));
-      out.push({ n: out.length + 1, lng, lat, addr: String(row[2] || '').slice(0, 160), stars, loan: typeof row[4] === 'string' ? row[4].slice(0, 160) : undefined });
+      out.push({ n: out.length + 1, lng, lat, addr: String(row[2] || '').slice(0, 160), stars, loan: typeof row[4] === 'string' && row[4] ? row[4].slice(0, 160) : undefined, parcel: typeof row[5] === 'string' && row[5] ? row[5].slice(0, 60) : undefined });
     }
     return out;
   } catch { return []; }
 }
 export function encodeProps(pins: Pin[]): string {
-  return pins.length ? '&props=' + encodeURIComponent(JSON.stringify(pins.map(p => [Number(p.lng.toFixed(6)), Number(p.lat.toFixed(6)), p.addr, p.stars, ...(p.loan ? [p.loan] : [])]))) : '';
+  return pins.length ? '&props=' + encodeURIComponent(JSON.stringify(pins.map(p => [Number(p.lng.toFixed(6)), Number(p.lat.toFixed(6)), p.addr, p.stars, ...(p.parcel ? [p.loan || null, p.parcel] : p.loan ? [p.loan] : [])]))) : '';
 }
 
 /** A link can ask the atlas to open the parcel at its coordinates: `#lng=…&lat=…&open=1&addr=123+Main+St`. */
