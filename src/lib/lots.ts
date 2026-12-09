@@ -177,7 +177,19 @@ export async function findParcels(input: string): Promise<LotFeature[]> {
 const ACCOUNT_LAYERS = [
   { co: 15, name: 'Brevard', url: 'https://gis.brevardfl.gov/gissrv/rest/services/Base_Map/Parcel_New_WKID102100/MapServer/5/query', acct: 'TaxAcct', id: 'Name', test: /^\d{4,8}$/ },
 ];
+/** Account numbers (DOR ALT_KEY) of every county that has them, as a table split by the key's last 3 characters:
+ *  /data/altkey/<last3>.json = { "<key without leading zeros>": [[co, "<parcel id>"], ...] }. Built from the statewide roll. */
+async function altKeyLookup(id: string): Promise<LotFeature[]> {
+  const key = id.replace(/^0+/, ''); if (key.length < 3) return [];
+  const r = await fetch(`/data/altkey/${key.slice(-3)}.json`).catch(() => null);
+  if (!r?.ok) return [];
+  const hits: [number, string][] = ((await r.json().catch(() => ({}))) as Record<string, [number, string][]>)[key] || [];
+  const found = await Promise.all(hits.slice(0, 10).map(([co, pid]) => lotByParcel(`${co}-${pid}`).catch(() => null)));
+  return found.filter((f): f is LotFeature => !!f);
+}
 async function accountLookup(id: string): Promise<LotFeature[]> {
+  const table = await altKeyLookup(id);
+  if (table.length) return table;
   const parts = await Promise.all(ACCOUNT_LAYERS.filter(l => l.test.test(id)).map(async l => {
     const c = withTimeout(CELL_TIMEOUT_MS);
     try {
