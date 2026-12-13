@@ -552,7 +552,7 @@ export default function App() {
                 <small>{g.note}</small>
               </div>}
             </div>)}
-            <div className="toggle-row"><span>CMBS refinance gaps, Florida (2026–28)</span><button className={`toggle ${cmbsFlOn ? 'on' : ''}`} role="switch" aria-checked={cmbsFlOn} aria-label="Show Florida CMBS loans maturing 2026 to 2028 with a funding gap" onClick={() => { const on = !cmbsFlOn; setCmbsFlOn(on); if (on) setFocus({ coordinates: [-82.4, 27.9], zoom: 6.4, serial: Date.now() }); }}><span/></button></div>
+            <div className="toggle-row"><span>CMBS refinance gaps, Florida</span><button className={`toggle ${cmbsFlOn ? 'on' : ''}`} role="switch" aria-checked={cmbsFlOn} aria-label="Show Florida CMBS loans maturing 2026 to 2028 with a funding gap" onClick={() => { const on = !cmbsFlOn; setCmbsFlOn(on); if (on) setFocus({ coordinates: [-82.4, 27.9], zoom: 6.4, serial: Date.now() }); }}><span/></button></div>
             {cmbsFlOn && <div className="pb-layers">
               {CMBS_BANDS.map(b => <label key={b.id}><input type="checkbox" checked={cmbsFlBands.includes(b.id)} onChange={e => { const add = e.target.checked; setCmbsFlBands(cur => add ? [...cur, b.id] : cur.filter(x => x !== b.id)); }}/> <i className="pb-dot" style={{ background: b.color }}/>{b.label} ({({"verify": 5, "d12": 12, "d24": 23, "d60": 1} as Record<string, number>)[b.id] ?? 0})</label>)}
               <div className="fw-legend">{[['High priority', '#b9533f'], ['Medium', '#e08a00'], ['Monitor', '#1f4f7a'], ['Needs verification', '#7c3aed']].map(([l, c]) => <span key={l}><i className="pb-dot" style={{ background: c }}/>{l}</span>)}</div>
