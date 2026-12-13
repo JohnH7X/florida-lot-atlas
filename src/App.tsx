@@ -133,9 +133,9 @@ export default function App() {
     try {
       // A click inside the highlighted lot pins that lot; otherwise the parcel under the click.
       const lot = selectedLot && pointInLot(selectedLot, [lng, lat]) ? selectedLot : await pinParcelAt([lng, lat]);
-      const c = lot && lotPinPoint(lot); if (lot && c) { at = c; on = parcelOf(lot); }
+      const c = lot && lotPinPoint(lot); if (lot && c) { on = parcelOf(lot); }
     } catch { /* no parcel here: keep the clicked spot */ }
-    setActiveMine(mine.add(at[0], at[1], on?.address || '', on)); setRailOpen(true);
+    setActiveMine(mine.add(at[0], at[1], on?.address || '', on ?? { parcel: '-', address: '' })); setRailOpen(true);
   }
   // Pins saved before pins stuck to parcels: snap each one (once) to the parcel under it, a few at a time. "-" marks a pin
   // with no parcel nearby so it isn't looked up again on every visit. Edits sync to the DRE cloud like any other change.
@@ -169,7 +169,7 @@ export default function App() {
   async function movePin(id: string, lng: number, lat: number) {
     const old = mine.pins.find(p => p.id === id); if (!old) return;
     // The pin stays exactly where it was dropped; the parcel under it (if any) fills in its address and parcel.
-    mine.update(id, { lng, lat });
+    mine.update(id, { lng, lat, fit: 1, parcel: "-" }); // fit + "-" keep the old-pin snapper from moving it to a parcel centre
     try {
       const lot = await pinParcelAt([lng, lat]);
       if (lot) {
