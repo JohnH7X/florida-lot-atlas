@@ -78,15 +78,17 @@ export default function App() {
   const [pcOn, setPcOn] = useState(() => { try { return localStorage.getItem('atlas-palmcoast') === '1'; } catch { return false; } });
   const [pcLayers, setPcLayers] = useState<string[]>(() => { try { const s = localStorage.getItem('atlas-palmcoast-layers'); if (s) return JSON.parse(s) as string[]; } catch { /* ignore */ } return PC_LAYERS.filter(l => l.on).map(l => l.id); });
   useEffect(() => { try { localStorage.setItem('atlas-palmcoast', pcOn ? '1' : '0'); localStorage.setItem('atlas-palmcoast-layers', JSON.stringify(pcLayers)); } catch { /* ignore */ } }, [pcOn, pcLayers]);
-  const [cmbsOn, setCmbsOn] = useState(() => { try { return localStorage.getItem('atlas-cmbs') === '1'; } catch { return false; } });
+  const [cmbsOn, setCmbsOn] = useState(() => { if (new URLSearchParams(location.hash.replace(/^#/, '')).get('cmbs') === '1' || new URLSearchParams(location.search).get('cmbs') === '1') return true; try { return localStorage.getItem('atlas-cmbs') === '1'; } catch { return false; } });
   useEffect(() => { try { localStorage.setItem('atlas-cmbs', cmbsOn ? '1' : '0'); } catch { /* ignore */ } }, [cmbsOn]);
-  const [cmbsFlOn, setCmbsFlOn] = useState(() => { try { return localStorage.getItem('atlas-cmbs-fl') === '1'; } catch { return false; } });
+  // A link with #cmbs=1 (or ?cmbs=1) opens with every CMBS loan layer switched on.
+  const cmbsLink = (() => { try { return new URLSearchParams(location.hash.replace(/^#/, '')).get('cmbs') === '1' || new URLSearchParams(location.search).get('cmbs') === '1'; } catch { return false; } })();
+  const [cmbsFlOn, setCmbsFlOn] = useState(() => { if (cmbsLink) return true; try { return localStorage.getItem('atlas-cmbs-fl') === '1'; } catch { return false; } });
   useEffect(() => { try { localStorage.setItem('atlas-cmbs-fl', cmbsFlOn ? '1' : '0'); } catch { /* ignore */ } }, [cmbsFlOn]);
   // County CMBS layers: on/off and the due-date groups shown, per county. Both are remembered in this browser.
   const [cmbsCty, setCmbsCty] = useState<Record<string, { on: boolean; bands: string[] }>>(() => Object.fromEntries(CMBS_COUNTIES.map(c => {
     let on = false, bands = CMBS_BANDS.map(b => b.id);
     try {
-      on = localStorage.getItem(c.store) === '1';
+      on = cmbsLink || localStorage.getItem(c.store) === '1';
       const v = JSON.parse(localStorage.getItem(`${c.store}-bands`) || 'null');
       if (Array.isArray(v)) bands = v.filter(x => CMBS_BANDS.some(b => b.id === x));
     } catch { /* ignore */ }
