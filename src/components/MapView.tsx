@@ -68,6 +68,9 @@ interface Props {
   cmbs?: boolean;
   /** Florida-wide CMBS loans maturing 2026–2028 with a modeled funding gap (public/data/cmbs-florida-gaps.geojson). */
   cmbsFl?: boolean;
+  /** Due-date groups (`due` property, CMBS_BANDS ids) shown on the Fort Lauderdale and Florida-gaps CMBS layers. */
+  cmbsBands?: string[];
+  cmbsFlBands?: string[];
   /** County CMBS layers from CMBS_COUNTIES: on/off and the due-date groups (`band` values) to show, keyed by county id. */
   cmbsCounties?: Record<string, { on: boolean; bands: string[] }>;
   /** Ids from POLY_SETS (Collier, Highlands, Lake overlays) that are switched on. */
@@ -457,12 +460,13 @@ export default function MapView(props: Props) {
           for (const [pfx, url] of [['cmbs', '/data/cmbs-fort-lauderdale.geojson'], ['cmbsfl', '/data/cmbs-florida-gaps.geojson']] as const) {
             const vis = (pfx === 'cmbs' ? callbacks.current.cmbs : callbacks.current.cmbsFl) ? 'visible' : 'none';
             instance.addSource(pfx, { type: 'geojson', data: url });
-            instance.addLayer({ id: `${pfx}-circle`, type: 'circle', source: pfx, layout: { visibility: vis }, paint: {
+            const due: maplibregl.FilterSpecification = ['in', ['get', 'due'], ['literal', (pfx === 'cmbs' ? callbacks.current.cmbsBands : callbacks.current.cmbsFlBands) || []]];
+            instance.addLayer({ id: `${pfx}-circle`, type: 'circle', source: pfx, filter: due, layout: { visibility: vis }, paint: {
               'circle-color': ['match', ['get', 'band'], 'high', '#b9533f', 'medium', '#e08a00', 'verify', '#7c3aed', '#1f4f7a'],
               'circle-radius': ['interpolate', ['linear'], ['sqrt', ['get', 'balance']], 1500, 6, 12000, 22],
               'circle-opacity': ['case', ['<=', ['get', 'months'], 18], 0.92, 0.5],
               'circle-stroke-color': '#ffffff', 'circle-stroke-width': ['case', ['<=', ['get', 'months'], 18], 2.5, 1] } });
-            if (instance.getStyle().glyphs) instance.addLayer({ id: `${pfx}-label`, type: 'symbol', source: pfx, minzoom: 12, layout: { visibility: vis,
+            if (instance.getStyle().glyphs) instance.addLayer({ id: `${pfx}-label`, type: 'symbol', source: pfx, minzoom: 12, filter: due, layout: { visibility: vis,
               'text-field': ['get', 'title'], 'text-font': ['Noto Sans Regular'], 'text-size': 11, 'text-offset': [0, 1.6], 'text-anchor': 'top', 'text-max-width': 10, 'text-optional': true },
               paint: { 'text-color': '#16283f', 'text-halo-color': '#ffffff', 'text-halo-width': 1.6 } });
             const usd = (n: number) => n >= 1e6 ? `$${(n / 1e6).toFixed(1)}M` : `$${Math.round(n).toLocaleString()}`;
@@ -757,7 +761,9 @@ export default function MapView(props: Props) {
     const m = map.current; if (!m || !ready) return;
     for (const id of ['cmbs-circle', 'cmbs-label']) if (m.getLayer(id)) m.setLayoutProperty(id, 'visibility', props.cmbs ? 'visible' : 'none');
     for (const id of ['cmbsfl-circle', 'cmbsfl-label']) if (m.getLayer(id)) m.setLayoutProperty(id, 'visibility', props.cmbsFl ? 'visible' : 'none');
-  }, [props.cmbs, props.cmbsFl, ready]);
+    for (const id of ['cmbs-circle', 'cmbs-label']) if (m.getLayer(id)) m.setFilter(id, ['in', ['get', 'due'], ['literal', props.cmbsBands || []]]);
+    for (const id of ['cmbsfl-circle', 'cmbsfl-label']) if (m.getLayer(id)) m.setFilter(id, ['in', ['get', 'due'], ['literal', props.cmbsFlBands || []]]);
+  }, [props.cmbs, props.cmbsFl, props.cmbsBands, props.cmbsFlBands, ready]);
   useEffect(() => {
     const m = map.current; if (!m || !ready) return;
     for (const c of CMBS_COUNTIES) for (const id of [`${c.id}-circle`, `${c.id}-label`]) if (m.getLayer(id)) {
